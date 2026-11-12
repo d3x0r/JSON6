@@ -532,7 +532,10 @@ other extensions.  [JSOX](https://github.com/d3x0r/JSOX) takes the same stance. 
 JavaScript-subset guarantee can turn on [`esStrictCompatible`](#options).
 
 ## Changelog
-- 1.1.8(pre)
+
+- 1.1.9 (pre)
+- 1.1.8
+    - Parsing objects with `proto` key avoid overwriting the object's prototype.
 - 1.1.7
     - A reviver's return value for the root is now used; it was discarded, so `parse("2", v => v * 10)` returned `2` (#61).
     - `stringify` runs a replacer on the raw value and quotes afterwards; a replacer used to receive strings already quoted, and a string it returned was emitted bare.  A function replacer now also sees a root `null` or `undefined` (#62).
