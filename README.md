@@ -535,6 +535,7 @@ JavaScript-subset guarantee can turn on [`esStrictCompatible`](#options).
 
 - 1.1.9 (pre)
 - 1.1.8
+    - A backslash before a lone CR now continues the string, as it already did for LF and CR LF; the character after the CR was read as an escape code, so `"a\<CR>bc"` gave a backspace, `'a\<CR>n'` a newline, and `"a\<CR>u..."` threw.  The C parsers in sack have the same fix.
     - Parsing objects with `proto` key avoid overwriting the object's prototype.
 - 1.1.7
     - A reviver's return value for the root is now used; it was discarded, so `parse("2", v => v * 10)` returned `2` (#61).
