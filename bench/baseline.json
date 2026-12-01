@@ -1,0 +1,25 @@
+{
+	"version": "1.1.8",
+	"node": "v22.13.0",
+	"recorded": "2026-12-01",
+	"tolerancePercent": 20,
+	"scores": {
+		"nested-object": 1.2943,
+		"nested-array": 1.1448,
+		"simple-string": 0.759,
+		"escaped-string": 0.6418,
+		"number": 0.3149,
+		"object-number": 0.5693,
+		"decimal-object": 0.8181,
+		"hex-array": 0.6848,
+		"varied-keys": 3.5359,
+		"large-doc-2.2mb": 2.478,
+		"w-nested-object": 2.7828,
+		"w-nested-array": 2.4784,
+		"w-string": 1.6348,
+		"w-escaped": 1.5355,
+		"w-number": 1.2381,
+		"w-varied-keys": 2.8577,
+		"w-large-doc": 2.1214
+	}
+}

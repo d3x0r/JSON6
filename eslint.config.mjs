@@ -28,7 +28,7 @@ export default [
 		}
 	},
 	{
-		files: ['lib/cli.js', 'build/**/*.js'],
+		files: ['lib/cli.js', 'build/**/*.js', 'bench/**/*.cjs'],
 		languageOptions: {
 			sourceType: 'commonjs',
 			ecmaVersion : 'latest',
