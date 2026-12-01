@@ -534,6 +534,8 @@ JavaScript-subset guarantee can turn on [`esStrictCompatible`](#options).
 ## Changelog
 
 - 1.1.9 (pre)
+    - `reset()` clears the completed value.  `parse()` resets a pooled parser per document, so after a parse threw part way through a container the next document with no value in it -- whitespace, or just a comment -- reported the half-built value instead of throwing: `parse('[1,')` then `parse('// x')` returned `[1]` (#68).
+    - `reset()` clears the number lexer.  A number is not finished until something follows it, so one could still be pending; it was then delivered ahead of the next value, as `0`.  `write('12')`, `reset()`, `write('"y" ')` gave `0` and then `'y'` (#69).  The radix, decimal and exponent flags are cleared with it.
 - 1.1.8
     - A backslash before a lone CR now continues the string, as it already did for LF and CR LF; the character after the CR was read as an escape code, so `"a\<CR>bc"` gave a backspace, `'a\<CR>n'` a newline, and `"a\<CR>u..."` threw.  The C parsers in sack have the same fix.
     - Parsing objects with `proto` key avoid overwriting the object's prototype.

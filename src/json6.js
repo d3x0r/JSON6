@@ -399,6 +399,13 @@ JSON6.begin = function( cb, reviver, options ) {
 			normalizeNumericKeys = !!( activeOptions && activeOptions.normalizeNumericKeys );
 			word = WORD_POS_RESET;
 			status = true;
+			// A blank parser has no pending value.  This one survived, and a document with
+			// no value in it -- whitespace, or just a comment -- then reports one: after
+			// `parse('[1,')` threw part way through an array, `parse('// x')` returned the
+			// half-built `[1]` instead of throwing.  _write() asks `val.value_type !=
+			// VALUE_UNSET || result` to decide whether anything completed, so a stale
+			// `result` is enough on its own.
+			result = null;
 			if( inQueue.last ) inQueue.last.next = inQueue.save;
 			inQueue.save = inQueue.first;
 			inQueue.first = inQueue.last = null;
@@ -428,6 +435,19 @@ JSON6.begin = function( cb, reviver, options ) {
 			stringHex = false;
 			hex_char = 0;
 			hex_char_len = 0;
+			val.contains = null;
+			// The number lexer's state, which reset() used to leave behind.  A half-read
+			// number survived, and the next write() flushed it ahead of the real value:
+			// write('12') -- a number is not finished until something follows it -- then
+			// reset(), then write('"y" ') delivered 0 and then 'y'.  The rest of the number
+			// flags go with it; a parse that died inside `1.2e+` would otherwise carry the
+			// decimal and exponent state into the next document.
+			gatheringNumber = false;
+			fromHex = false;
+			decimal = false;
+			exponent = false;
+			exponent_sign = false;
+			exponent_digit = false;
 			//stringUnicode = false;  // reading \u
 			//unicodeWide = false;  // reading \u{} in string
 			//stringHex = false;  // reading \x in string
