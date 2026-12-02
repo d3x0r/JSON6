@@ -71,6 +71,25 @@ const ES_IDENTIFIER_NAME = /^[$_\p{ID_Start}][$_\p{ID_Continue}]*$/u;
 // like `1_000` as valid JS -- `Number()` itself rejects the underscore.
 const NUMERIC_SEPARATOR = /(\d)_(?=\d)/g;
 
+// Matches an ECMAScript `NumericLiteral`, the other production that may appear
+// unquoted as an object-literal property key.  `esStrictCompatible` used to
+// accept any key `Number()` could read, which let through three things
+// JavaScript rejects outright: `{0123:1}` (a legacy octal literal), `{-1:1}`
+// (`PropertyName` has no sign -- the key would have to be written `{"-1":1}`)
+// and `{:1}` (`Number('')` is 0, not NaN, so an empty key looked numeric).
+// The alternatives, in order: hex, octal and binary literals; a BigInt literal;
+// and a decimal literal (integer part with no leading zero, optional fraction or
+// a bare `.5`, optional signed exponent).  A separator appears only between
+// digits, and the whole literal carries no sign.
+const ES_NUMERIC_KEY = /^(?:0[xX][\da-fA-F](?:_?[\da-fA-F])*|0[oO][0-7](?:_?[0-7])*|0[bB][01](?:_?[01])*|(?:0|[1-9](?:_?\d)*)n|(?:(?:0|[1-9](?:_?\d)*)(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][-+]?\d(?:_?\d)*)?)$/;
+
+// Where a NumericLiteralSeparator may NOT appear: at either end of the literal,
+// doubled, or against the radix prefix, the decimal point or the exponent
+// marker.  TC39 allows `_` only between two digits, and `Number()` cannot say so
+// because it rejects every underscore; the parser used to drop them unexamined,
+// so `1__0`, `0x_ff` and `1_` all read as numbers under `esStrictCompatible`.
+const BAD_NUMERIC_SEPARATOR = /^_|_$|__|[.eExXbBoO+-]_|_[.eExXbBoO+-]/;
+
 /**
  * @typedef {{
  *   n: number,
@@ -570,10 +589,26 @@ JSON6.begin = function( cb, reviver, options ) {
 			// prefix, so a token Number() cannot read is malformed: '1e', '.5.', '.e3', '0x'.
 			// These used to come back as NaN.
 			function checkNumber() {
+				if( esStrictCompatible && val.string.indexOf( '_' ) >= 0 ) {
+					if( BAD_NUMERIC_SEPARATOR.test( val.string ) )
+						throwError( "A numeric separator may only appear between two digits when the 'esStrictCompatible' option is set", 95/*'_'*/ );
+					val.string = val.string.replace( /_/g, '' );
+				}
 				if( Number.isNaN( Number( val.string ) ) ) {
 					status = false;
 					throw new Error( `Invalid number '${val.string}' at ${n} [${pos.line}:${pos.col}]` );
 				}
+			}
+
+			// A leading `-` or `+` belongs to a number (or to NaN/Infinity, which are
+			// numbers too).  The sign used to be collected and then quietly dropped by
+			// anything else that followed it, so `-true` read as true, `-"x"` as "x",
+			// and `-[1]` as [-1] -- the sign surviving long enough to land on the
+			// array's first element.
+			/** @param {number} cInt */
+			function requireNumberForSign( cInt ) {
+				if( esStrictCompatible && signSeen )
+					throwError( "A sign may only appear before a number when the 'esStrictCompatible' option is set", cInt );
 			}
 
 			function arrayPush() {
@@ -868,8 +903,13 @@ JSON6.begin = function( cb, reviver, options ) {
 					}
 					//log('_DEBUG_PARSING', "in getting number:", n, cInt, String.fromCodePoint(cInt) );
 					pos.col++;
-					if( cInt == 95 /*_*/ )
+					if( cInt == 95 /*_*/ ) {
+						// in strict mode the separator is collected rather than dropped, so
+						// checkNumber() can see where it was written; it is taken back out
+						// there, before anything calls Number() on this text
+						if( esStrictCompatible ) val.string += str;
 						continue;
+					}
 					// leading zeros should be forbidden.
 					if( cInt >= 48/*'0'*/ && cInt <= 57/*'9'*/ ) {
 						if( esStrictCompatible && val.string === '0' )
@@ -1035,6 +1075,7 @@ JSON6.begin = function( cb, reviver, options ) {
 							// break;
 						}
 						checkValueSeparator( cInt );
+						requireNumberForSign( cInt );
 						{
 							const old_context = getContext();
 							//log('_DEBUG_PARSING', "Begin a new object; previously pushed into elements; but wait until trailing comma or close previously:%d", val.value_type );
@@ -1061,6 +1102,7 @@ JSON6.begin = function( cb, reviver, options ) {
 							throwError( "Fault while parsing; while getting field name unexpected", cInt );
 							// break;
 						}
+						requireNumberForSign( cInt );
 						if( val.value_type == VALUE_UNSET || val.value_type == VALUE_UNDEFINED )
 						{
 							const old_context = getContext();
@@ -1103,8 +1145,8 @@ JSON6.begin = function( cb, reviver, options ) {
 							word = WORD_POS_RESET;
 							if( esStrictCompatible && val.value_type !== VALUE_STRING
 								&& !ES_IDENTIFIER_NAME.test( val.string )
-								&& Number.isNaN( Number( val.string.replace( NUMERIC_SEPARATOR, '$1' ) ) ) )
-								throwError( "Unquoted keys must be valid identifiers when the 'esStrictCompatible' option is set", cInt );
+								&& !ES_NUMERIC_KEY.test( val.string ) )
+								throwError( "Unquoted keys must be valid identifiers or numeric literals when the 'esStrictCompatible' option is set", cInt );
 							if( normalizeNumericKeys && val.value_type !== VALUE_STRING && val.string !== '' ) {
 								const numericKey = Number( val.string.replace( NUMERIC_SEPARATOR, '$1' ) );
 								if( !Number.isNaN( numericKey ) )
@@ -1298,6 +1340,7 @@ JSON6.begin = function( cb, reviver, options ) {
 						case 34://'"':
 						case 39: {//'\'':
 							if( val.value_type === VALUE_UNSET ) {
+								requireNumberForSign( cInt );
 								const string_status = gatherString( cInt );
 								//log('_DEBUG_PARSING', "string gather for object field value :", val.string, string_status, completed, input.n, buf.length );
 								if( string_status ) {
@@ -1337,7 +1380,7 @@ JSON6.begin = function( cb, reviver, options ) {
 							//----------------------------------------------------------
 							//  catch characters for true/false/null/undefined which are values outside of quotes
 						case 116://'t':
-							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); word = WORD_POS_TRUE_1; }
+							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); requireNumberForSign( cInt ); word = WORD_POS_TRUE_1; }
 							else if( word == WORD_POS_INFINITY_6 ) word = WORD_POS_INFINITY_7;
 							else { status = false; throwError( "fault parsing", cInt ); }// fault
 							break;
@@ -1348,7 +1391,7 @@ JSON6.begin = function( cb, reviver, options ) {
 						case 117://'u':
 							if( word == WORD_POS_TRUE_2 ) word = WORD_POS_TRUE_3;
 							else if( word == WORD_POS_NULL_1 ) word = WORD_POS_NULL_2;
-							else if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); word = WORD_POS_UNDEFINED_1; }
+							else if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); requireNumberForSign( cInt ); word = WORD_POS_UNDEFINED_1; }
 							else { status = false; throwError( "fault parsing", cInt ); }// fault
 							break;
 						case 101://'e':
@@ -1363,7 +1406,7 @@ JSON6.begin = function( cb, reviver, options ) {
 							else { status = false; throwError( "fault parsing", cInt ); }// fault
 							break;
 						case 110://'n':
-							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); word = WORD_POS_NULL_1; }
+							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); requireNumberForSign( cInt ); word = WORD_POS_NULL_1; }
 							else if( word == WORD_POS_UNDEFINED_1 ) word = WORD_POS_UNDEFINED_2;
 							else if( word == WORD_POS_UNDEFINED_6 ) word = WORD_POS_UNDEFINED_7;
 							else if( word == WORD_POS_INFINITY_1 ) word = WORD_POS_INFINITY_2;
@@ -1390,7 +1433,7 @@ JSON6.begin = function( cb, reviver, options ) {
 							else { status = false; throwError( "fault parsing", cInt ); }// fault
 							break;
 						case 102://'f':
-							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); word = WORD_POS_FALSE_1; }
+							if( word == WORD_POS_RESET ) { checkValueSeparator( cInt ); requireNumberForSign( cInt ); word = WORD_POS_FALSE_1; }
 							else if( word == WORD_POS_UNDEFINED_4 ) word = WORD_POS_UNDEFINED_5;
 							else if( word == WORD_POS_INFINITY_2 ) word = WORD_POS_INFINITY_3;
 							else { status = false; throwError( "fault parsing", cInt ); }// fault

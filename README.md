@@ -533,8 +533,13 @@ JavaScript-subset guarantee can turn on [`esStrictCompatible`](#options).
 
 ## Changelog
 
-- 1.1.9 (pre)
+- 1.1.10 (pre)
+- 1.1.9
     - `reset()` clears the completed value.  `parse()` resets a pooled parser per document, so after a parse threw part way through a container the next document with no value in it -- whitespace, or just a comment -- reported the half-built value instead of throwing: `parse('[1,')` then `parse('// x')` returned `[1]` (#68).
+    - `esStrictCompatible` rejects three more things JavaScript rejects, so that a document it accepts really can be pasted into a JavaScript source file (#70):
+        - An unquoted numeric key is now checked against ECMAScript's `NumericLiteral` rather than against whatever `Number()` can read.  That accepted `{0123:1}` (a legacy octal literal), `{-1:1}` (a `PropertyName` carries no sign -- the key has to be written `{"-1":1}`) and `{:1}`, since `Number('')` is 0 and not NaN.  Every numeric key JavaScript allows still works, `{1.5:1}` and `{1_000:1}` among them.
+        - A numeric separator must sit between two digits.  The parser dropped every `_` without looking at where it was written, so `Number()` -- which rejects them all -- never got the chance to object, and `1__0`, `0x_ff`, `1_`, `1e_5` and `1_.5` all read as numbers.
+        - A sign may only precede a number, NaN or Infinity.  It was collected and then quietly dropped by whatever followed, so `-true` read as `true`, `-"x"` as `"x"`, and `-[1]` as `[-1]` -- the sign surviving long enough to land on the array's first element.
     - `reset()` clears the number lexer.  A number is not finished until something follows it, so one could still be pending; it was then delivered ahead of the next value, as `0`.  `write('12')`, `reset()`, `write('"y" ')` gave `0` and then `'y'` (#69).  The radix, decimal and exponent flags are cleared with it.
 - 1.1.8
     - A backslash before a lone CR now continues the string, as it already did for LF and CR LF; the character after the CR was read as an escape code, so `"a\<CR>bc"` gave a backspace, `'a\<CR>n'` a newline, and `"a\<CR>u..."` threw.  The C parsers in sack have the same fix.
